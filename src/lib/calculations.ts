@@ -60,6 +60,11 @@ export function computeDerivedFields(trade: Trade): Trade {
       }
     }
     base.isWinner = (base.realizedPnl ?? 0) > 0;
+
+    // Annualized ROR: (RoC / daysInTrade) * 365
+    if (base.returnOnCapital !== undefined && base.daysInTrade && base.daysInTrade > 0) {
+      base.annualizedRor = (base.returnOnCapital / base.daysInTrade) * 365;
+    }
   }
 
   return trade;
@@ -74,6 +79,10 @@ export function computeStrategyMetrics(trades: Trade[], strategy: StrategyType):
   const totalPnl = closed.reduce((s, t) => s + (t.realizedPnl ?? 0), 0);
   const avgRoC = closed.length > 0
     ? closed.reduce((s, t) => s + (t.returnOnCapital ?? 0), 0) / closed.length
+    : 0;
+  const closedWithRor = closed.filter((t) => t.annualizedRor !== undefined);
+  const avgAnnualizedRor = closedWithRor.length > 0
+    ? closedWithRor.reduce((s, t) => s + (t.annualizedRor ?? 0), 0) / closedWithRor.length
     : 0;
   const avgDays = closed.length > 0
     ? closed.reduce((s, t) => s + (t.daysInTrade ?? 0), 0) / closed.length
@@ -96,6 +105,7 @@ export function computeStrategyMetrics(trades: Trade[], strategy: StrategyType):
     totalPremiumCollected: totalPremium,
     totalRealizedPnl: totalPnl,
     avgReturnOnCapital: avgRoC,
+    avgAnnualizedRor,
     avgDaysInTrade: avgDays,
     avgPctMaxProfit: avgPctMax,
     largestWin,
@@ -114,6 +124,10 @@ export function computePortfolioMetrics(trades: Trade[]): PortfolioMetrics {
   const totalComm = trades.reduce((s, t) => s + t.commissions, 0);
   const avgRoC = closed.length > 0
     ? closed.reduce((s, t) => s + (t.returnOnCapital ?? 0), 0) / closed.length
+    : 0;
+  const closedWithRorPortfolio = closed.filter((t) => t.annualizedRor !== undefined);
+  const avgAnnualizedRor = closedWithRorPortfolio.length > 0
+    ? closedWithRorPortfolio.reduce((s, t) => s + (t.annualizedRor ?? 0), 0) / closedWithRorPortfolio.length
     : 0;
 
   // Monthly P&L
@@ -144,6 +158,7 @@ export function computePortfolioMetrics(trades: Trade[]): PortfolioMetrics {
     totalCommissions: totalComm,
     netPnl: totalPnl - totalComm,
     avgReturnOnCapital: avgRoC,
+    avgAnnualizedRor,
     byStrategy,
     monthlyPnl,
   };

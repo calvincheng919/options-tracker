@@ -10,6 +10,7 @@ interface TradesState {
     strategy: StrategyType | 'all';
     status: TradeStatus | 'all';
     symbol: string;
+    account: string;
   };
 }
 
@@ -23,7 +24,7 @@ type TradesAction =
 
 const initialState: TradesState = {
   trades: [],
-  filter: { strategy: 'all', status: 'all', symbol: '' },
+  filter: { strategy: 'all', status: 'all', symbol: '', account: '' },
 };
 
 function tradesReducer(state: TradesState, action: TradesAction): TradesState {
@@ -54,6 +55,7 @@ interface TradesContextType {
   state: TradesState;
   dispatch: React.Dispatch<TradesAction>;
   filteredTrades: Trade[];
+  accounts: string[];
 }
 
 const TradesContext = createContext<TradesContextType | null>(null);
@@ -65,10 +67,13 @@ export function TradesProvider({ children }: { children: ReactNode }) {
     if (state.filter.strategy !== 'all' && t.strategy !== state.filter.strategy) return false;
     if (state.filter.status !== 'all' && t.status !== state.filter.status) return false;
     if (state.filter.symbol && !t.symbol.toLowerCase().includes(state.filter.symbol.toLowerCase())) return false;
+    if (state.filter.account && !t.account.toLowerCase().includes(state.filter.account.toLowerCase())) return false;
     return true;
   });
 
-  return createElement(TradesContext.Provider, { value: { state, dispatch, filteredTrades } }, children);
+  const accounts = Array.from(new Set(state.trades.map((t) => t.account).filter(Boolean))).sort();
+
+  return createElement(TradesContext.Provider, { value: { state, dispatch, filteredTrades, accounts } }, children);
 }
 
 export function useTrades() {

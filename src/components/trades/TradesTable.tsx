@@ -8,7 +8,7 @@ import { Trash2, ChevronDown, ChevronUp } from 'lucide-react';
 import { useState } from 'react';
 import clsx from 'clsx';
 
-type SortKey = 'symbol' | 'strategy' | 'openDate' | 'expirationDate' | 'premiumCollected' | 'realizedPnl' | 'returnOnCapital' | 'daysInTrade' | 'status';
+type SortKey = 'account' | 'symbol' | 'strategy' | 'openDate' | 'expirationDate' | 'premiumCollected' | 'realizedPnl' | 'returnOnCapital' | 'annualizedRor' | 'daysInTrade' | 'status';
 type SortDir = 'asc' | 'desc';
 
 function StrikeDisplay({ trade }: { trade: Trade }) {
@@ -81,6 +81,7 @@ export function TradesTable() {
       <table className="w-full text-sm">
         <thead className="bg-gray-50 dark:bg-gray-800/50">
           <tr>
+            <SortHeader label="Account" sortKey="account" currentSort={sort.key} dir={sort.dir} onSort={handleSort} />
             <SortHeader label="Symbol" sortKey="symbol" currentSort={sort.key} dir={sort.dir} onSort={handleSort} />
             <SortHeader label="Strategy" sortKey="strategy" currentSort={sort.key} dir={sort.dir} onSort={handleSort} />
             <SortHeader label="Status" sortKey="status" currentSort={sort.key} dir={sort.dir} onSort={handleSort} />
@@ -91,6 +92,7 @@ export function TradesTable() {
             <SortHeader label="Premium" sortKey="premiumCollected" currentSort={sort.key} dir={sort.dir} onSort={handleSort} />
             <SortHeader label="P&L" sortKey="realizedPnl" currentSort={sort.key} dir={sort.dir} onSort={handleSort} />
             <SortHeader label="RoC" sortKey="returnOnCapital" currentSort={sort.key} dir={sort.dir} onSort={handleSort} />
+            <SortHeader label="Ann. ROR" sortKey="annualizedRor" currentSort={sort.key} dir={sort.dir} onSort={handleSort} />
             <th className="px-4 py-3 w-10" />
           </tr>
         </thead>
@@ -105,6 +107,7 @@ export function TradesTable() {
                 )}
                 onClick={() => setExpandedId(expandedId === trade.id ? null : trade.id)}
               >
+                <td className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400 max-w-[140px] truncate" title={trade.account}>{trade.account || '—'}</td>
                 <td className="px-4 py-3 font-bold text-gray-900 dark:text-white">{trade.symbol}</td>
                 <td className="px-4 py-3">
                   <Badge variant={strategyColor(trade.strategy) as any}>
@@ -139,6 +142,13 @@ export function TradesTable() {
                     </span>
                   ) : '—'}
                 </td>
+                <td className="px-4 py-3 font-mono">
+                  {trade.annualizedRor !== undefined ? (
+                    <span className={trade.annualizedRor >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
+                      {formatPercent(trade.annualizedRor)}
+                    </span>
+                  ) : '—'}
+                </td>
                 <td className="px-4 py-3">
                   <button
                     onClick={(e) => { e.stopPropagation(); dispatch({ type: 'DELETE_TRADE', id: trade.id }); }}
@@ -152,7 +162,7 @@ export function TradesTable() {
               {/* Expanded detail row */}
               {expandedId === trade.id && (
                 <tr key={trade.id + '-detail'} className="bg-blue-50/30 dark:bg-blue-950/10">
-                  <td colSpan={11} className="px-6 py-4">
+                  <td colSpan={13} className="px-6 py-4">
                     <TradeDetail trade={trade} />
                   </td>
                 </tr>
@@ -167,6 +177,7 @@ export function TradesTable() {
 
 function TradeDetail({ trade }: { trade: Trade }) {
   const fields: { label: string; value: string }[] = [
+    { label: 'Account', value: trade.account || '—' },
     { label: 'Contracts', value: String(trade.contracts) },
     { label: 'Premium/share', value: formatCurrency(trade.premiumCollected) },
     { label: 'Total premium', value: formatCurrency(trade.premiumCollected * 100 * trade.contracts) },
@@ -175,6 +186,10 @@ function TradeDetail({ trade }: { trade: Trade }) {
     { label: 'Underlying @ open', value: trade.underlyingPriceOpen ? formatCurrency(trade.underlyingPriceOpen) : '—' },
     { label: 'Underlying @ close', value: trade.underlyingPriceClose ? formatCurrency(trade.underlyingPriceClose) : '—' },
     { label: '% of max profit', value: trade.percentOfMaxProfit !== undefined ? formatPercent(trade.percentOfMaxProfit) : '—' },
+    { label: 'Ann. ROR', value: trade.annualizedRor !== undefined ? formatPercent(trade.annualizedRor) : '—' },
+    ...(trade.capRate !== undefined ? [{ label: 'Cap Rate', value: formatPercent(trade.capRate) }] : []),
+    ...(trade.breakEvenPrice !== undefined ? [{ label: 'Break Even', value: formatCurrency(trade.breakEvenPrice) }] : []),
+    ...(trade.dteAtOpen !== undefined ? [{ label: 'DTE at Open', value: String(trade.dteAtOpen) }] : []),
     ...(trade.strategy === 'covered_call' ? [
       { label: 'Call strike', value: String(trade.callStrike) },
       { label: 'Cost basis', value: formatCurrency(trade.stockCostBasis) },

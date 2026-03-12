@@ -13,22 +13,28 @@ export interface BaseTrade {
   id: string;
   strategy: StrategyType;
   status: TradeStatus;
+  account: string;             // brokerage account (e.g. "Chase IRA Calvin")
   symbol: string;
   underlyingPriceOpen: number;
   underlyingPriceClose?: number;
-  openDate: string;       // ISO date string
+  openDate: string;            // ISO date string
   closeDate?: string;
   expirationDate: string;
   contracts: number;
-  premiumCollected: number;   // per-share credit received (positive = credit)
-  premiumPaid?: number;        // total debit to close
+  premiumCollected: number;    // per-share credit received (positive = credit)
+  exitPrice?: number;          // per-share price at close (from spreadsheet "Exit Price")
+  premiumPaid?: number;        // total debit-to-close in dollars
   commissions: number;
+  dteAtOpen?: number;          // DTE at the time the trade was opened
+  capRate?: number;            // Cap Rate % = premium / strike (selection quality metric)
+  breakEvenPrice?: number;     // explicit per-share breakeven (all strategies)
   notes?: string;
   // Computed fields (derived)
   daysInTrade?: number;
   daysToExpiration?: number;
   realizedPnl?: number;
   returnOnCapital?: number;
+  annualizedRor?: number;      // RoC annualized by days held: (RoC / daysInTrade) * 365
   percentOfMaxProfit?: number;
   isWinner?: boolean;
 }
@@ -96,6 +102,7 @@ export interface StrategyMetrics {
   totalPremiumCollected: number;
   totalRealizedPnl: number;
   avgReturnOnCapital: number;
+  avgAnnualizedRor: number;
   avgDaysInTrade: number;
   avgPctMaxProfit: number;
   largestWin: number;
@@ -112,6 +119,7 @@ export interface PortfolioMetrics {
   totalCommissions: number;
   netPnl: number;              // realizedPnl - commissions
   avgReturnOnCapital: number;
+  avgAnnualizedRor: number;
   byStrategy: StrategyMetrics[];
   monthlyPnl: MonthlyPnl[];
 }

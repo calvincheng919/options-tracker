@@ -22,7 +22,7 @@ const statuses: { value: TradeStatus | 'all'; label: string }[] = [
 ];
 
 export function TradesFilter() {
-  const { state, dispatch, filteredTrades } = useTrades();
+  const { state, dispatch, filteredTrades, accounts } = useTrades();
   const { filter } = state;
 
   const setFilter = (update: Partial<typeof filter>) => {
@@ -50,6 +50,20 @@ export function TradesFilter() {
           </button>
         )}
       </div>
+
+      {/* Account — only shown when multiple accounts present */}
+      {accounts.length > 1 && (
+        <select
+          value={filter.account}
+          onChange={(e) => setFilter({ account: e.target.value })}
+          className="py-2 pl-3 pr-8 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 max-w-[200px]"
+        >
+          <option value="">All Accounts</option>
+          {accounts.map((a) => (
+            <option key={a} value={a}>{a}</option>
+          ))}
+        </select>
+      )}
 
       {/* Strategy */}
       <select

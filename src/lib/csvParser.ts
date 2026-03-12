@@ -2,25 +2,25 @@ import Papa from 'papaparse';
 import { Trade, CsvRow, StrategyType, TradeStatus } from '@/types/trades';
 import { computeDerivedFields } from './calculations';
 
-// Helper: generate id without uuid dep
 function genId(): string {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
 
 function parseNum(val: string | undefined): number {
-  if (!val || val.trim() === '' || val.trim() === '-') return 0;
+  if (!val || val.trim() === '' || val.trim() === '-' || val.trim() === '--------') return 0;
   return parseFloat(val.replace(/[$,%]/g, '').trim()) || 0;
 }
 
 function parseDate(val: string | undefined): string {
-  if (!val) return new Date().toISOString().slice(0, 10);
-  // Handle MM/DD/YYYY
-  const parts = val.trim().split('/');
+  if (!val || val.trim() === '') return '';
+  const v = val.trim();
+  const parts = v.split('/');
   if (parts.length === 3) {
     const [m, d, y] = parts;
-    return `${y.length === 2 ? '20' + y : y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+    const year = y.length === 2 ? '20' + y : y;
+    return `${year}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
   }
-  return val.trim();
+  return v;
 }
 
 function parseStatus(val: string | undefined): TradeStatus {
@@ -31,82 +31,137 @@ function parseStatus(val: string | undefined): TradeStatus {
   return 'open';
 }
 
+function get(row: CsvRow, ...keys: string[]): string {
+  for (const k of keys) {
+    const val = row[k];
+    if (val !== undefined && val.trim() !== '') return val.trim();
+  }
+  return '';
+}
+
 function detectStrategy(row: CsvRow): StrategyType {
-  const strat = (row['Strategy'] ?? row['strategy'] ?? row['Type'] ?? row['type'] ?? '').toLowerCase();
+  const strat = get(row, 'Strategy', 'strategy').toLowerCase();
   if (strat.includes('iron') || strat.includes('condor')) return 'iron_condor';
-  if (strat.includes('credit') || strat.includes('spread')) return 'credit_spread';
+  if (strat.includes('bull put') || strat.includes('bear call') || strat.includes('credit') || strat.includes('spread')) return 'credit_spread';
   if (strat.includes('covered') || strat.includes('cc')) return 'covered_call';
+
+  const callOrPut = get(row, 'Call or Put', 'call_or_put', 'Type').toLowerCase();
+  if (callOrPut === 'call') return 'covered_call';
+  if (callOrPut === 'put') return 'cash_secured_put';
+
   if (strat.includes('put') || strat.includes('csp')) return 'cash_secured_put';
-  // Fallback: check for iron condor columns
   if (row['Short Put Strike'] || row['Long Put Strike']) return 'iron_condor';
   if (row['Short Strike'] && row['Long Strike']) return 'credit_spread';
   if (row['Put Strike']) return 'cash_secured_put';
   return 'covered_call';
 }
 
-function get(row: CsvRow, ...keys: string[]): string {
-  for (const k of keys) {
-    if (row[k] !== undefined && row[k] !== '') return row[k];
-  }
-  return '';
-}
-
 function rowToTrade(row: CsvRow): Trade | null {
   try {
     const strategy = detectStrategy(row);
-    const symbol = get(row, 'Symbol', 'symbol', 'Ticker', 'ticker', 'Underlying').toUpperCase();
+
+    const symbol = get(row,
+      'Stock Symbol', 'Symbol', 'symbol', 'Ticker', 'ticker', 'Underlying'
+    ).toUpperCase().replace(/\s+/g, '');
     if (!symbol) return null;
+
+    const account = get(row, 'Account', 'account', 'Brokerage', 'brokerage');
+
+    const openDate = parseDate(get(row, 'Open Date', 'open_date', 'Trade date', 'Date Opened', 'Entry Date', 'Open'));
+    const expirationDate = parseDate(get(row, 'Exp Date', 'Expiration', 'expiration', 'Exp Date', 'Expiry', 'Exp'));
+    const closeDate = parseDate(get(row, 'Close Date', 'close_date', 'Date Closed', 'Exit Date', 'Close')) || undefined;
+    if (!openDate || !expirationDate) return null;
+
+    const contracts = Math.max(1, parseNum(get(row, 'C', 'Contracts', 'contracts', 'Qty', 'Quantity')));
+
+    // Premium — handle spreadsheet "Premiu m" typo (gets split at space by papaparse into separate key)
+    const premiumCollected = parseNum(get(row,
+      'Premiu m', 'Premium', 'premium', 'Credit received', 'Credit Received',
+      'Net Credit', 'Premium Collected', 'Net Premium', 'Credit', 'credit'
+    ));
+
+    const exitPrice = parseNum(get(row, 'Exit Price', 'exit_price')) || undefined;
+    const debitToCloseRaw = parseNum(get(row, 'Debit to Close', 'debit_to_close', 'Close Price', 'Close Premium'));
+    // exitPrice is per-share; premiumPaid is total dollars
+    const premiumPaid = exitPrice
+      ? exitPrice * 100 * contracts
+      : (debitToCloseRaw || undefined);
+
+    const commissions = parseNum(get(row, 'Fees', 'Commissions', 'commissions', 'Commission', 'fees'));
+    const underlyingPriceOpen = parseNum(get(row,
+      'Current Stock Price', 'Stock Price Open', 'Underlying Price Open',
+      'Stock Price', 'Spot Price Open', 'Price at Open'
+    ));
+    const status = parseStatus(get(row, 'Status', 'status', 'Trade Status'));
+    const dteAtOpenRaw = parseNum(get(row, 'Open DTE', 'DTE', 'dte'));
+    const dteAtOpen = dteAtOpenRaw > 0 ? dteAtOpenRaw : undefined;
+    const breakEvenPrice = parseNum(get(row, 'Break Even Price', 'Break Even', 'breakeven', 'Breakeven')) || undefined;
 
     const base = {
       id: genId(),
       strategy,
+      account,
       symbol,
-      status: parseStatus(get(row, 'Status', 'status', 'Trade Status')),
-      openDate: parseDate(get(row, 'Open Date', 'open_date', 'Date Opened', 'Entry Date', 'Open')),
-      closeDate: parseDate(get(row, 'Close Date', 'close_date', 'Date Closed', 'Exit Date', 'Close')) || undefined,
-      expirationDate: parseDate(get(row, 'Expiration', 'expiration', 'Exp Date', 'Expiry', 'Exp')),
-      contracts: Math.max(1, parseNum(get(row, 'Contracts', 'contracts', 'Qty', 'Quantity'))),
-      premiumCollected: parseNum(get(row, 'Premium', 'premium', 'Credit', 'credit', 'Net Credit', 'Premium Collected', 'Net Premium')),
-      premiumPaid: parseNum(get(row, 'Debit to Close', 'debit_to_close', 'Close Price', 'Close Premium', 'Exit Price')) || undefined,
-      commissions: parseNum(get(row, 'Commissions', 'commissions', 'Fees', 'Commission')),
-      underlyingPriceOpen: parseNum(get(row, 'Stock Price Open', 'Underlying Price Open', 'Stock Price', 'Spot Price Open', 'Price at Open')),
-      underlyingPriceClose: parseNum(get(row, 'Stock Price Close', 'Underlying Price Close', 'Spot Price Close', 'Price at Close')) || undefined,
+      status,
+      openDate,
+      closeDate,
+      expirationDate,
+      contracts,
+      premiumCollected,
+      exitPrice,
+      premiumPaid,
+      commissions,
+      dteAtOpen,
+      breakEvenPrice,
+      underlyingPriceOpen,
+      underlyingPriceClose: undefined,
       notes: get(row, 'Notes', 'notes', 'Comments', 'Note'),
     };
 
     let trade: Trade;
 
     switch (strategy) {
-      case 'covered_call':
+      case 'covered_call': {
+        const callStrike = parseNum(get(row, 'Strike Price', 'Strike', 'Call Strike', 'call_strike', 'Short Strike', 'Short leg'));
+        const capRate = callStrike > 0 ? premiumCollected / callStrike : undefined;
         trade = {
           ...base,
           strategy: 'covered_call',
-          callStrike: parseNum(get(row, 'Strike', 'Call Strike', 'call_strike', 'Short Strike')),
-          sharesOwned: parseNum(get(row, 'Shares', 'Shares Owned', 'shares_owned')) || base.contracts * 100,
+          callStrike,
+          sharesOwned: parseNum(get(row, 'Shares', 'Shares Owned', 'shares_owned')) || contracts * 100,
           stockCostBasis: parseNum(get(row, 'Cost Basis', 'cost_basis', 'Avg Cost', 'Stock Cost Basis')),
           assignmentRisk: get(row, 'Assignment Risk', 'assignment_risk').toLowerCase() === 'yes',
+          capRate,
         };
         break;
+      }
 
-      case 'cash_secured_put':
+      case 'cash_secured_put': {
+        const putStrike = parseNum(get(row, 'Strike Price', 'Strike', 'Put Strike', 'put_strike', 'Short Strike', 'Short leg'));
+        const cashSecuredRaw = parseNum(get(row, '(Put) Cash Reserve', 'Cash Reserve', 'Cash Secured', 'cash_secured', 'Capital'));
+        const cashSecured = cashSecuredRaw || putStrike * 100 * contracts;
+        const capRate = putStrike > 0 ? premiumCollected / putStrike : undefined;
         trade = {
           ...base,
           strategy: 'cash_secured_put',
-          putStrike: parseNum(get(row, 'Strike', 'Put Strike', 'put_strike', 'Short Strike')),
-          cashSecured: parseNum(get(row, 'Cash Secured', 'cash_secured', 'Capital')) ||
-            parseNum(get(row, 'Strike', 'Put Strike', 'put_strike', 'Short Strike')) * 100 * base.contracts,
+          putStrike,
+          cashSecured,
           assignmentRisk: get(row, 'Assignment Risk', 'assignment_risk').toLowerCase() === 'yes',
+          capRate,
         };
         break;
+      }
 
       case 'credit_spread': {
-        const shortStrike = parseNum(get(row, 'Short Strike', 'short_strike'));
-        const longStrike = parseNum(get(row, 'Long Strike', 'long_strike'));
-        const spreadWidth = Math.abs(shortStrike - longStrike);
-        const netCredit = base.premiumCollected;
-        const maxProfit = netCredit * 100 * base.contracts;
-        const maxLoss = (spreadWidth - netCredit) * 100 * base.contracts;
-        const direction = (get(row, 'Direction', 'direction', 'Spread Type').toLowerCase().includes('call')) ? 'call' as const : 'put' as const;
+        const shortStrike = parseNum(get(row, 'Short leg', 'Short Strike', 'short_strike'));
+        const longStrike  = parseNum(get(row, 'Long leg',  'Long Strike',  'long_strike'));
+        const spreadWidth = parseNum(get(row, 'Spread', 'spread_width')) || Math.abs(shortStrike - longStrike);
+        const netCredit = premiumCollected;
+        const maxProfitRaw = parseNum(get(row, 'Max Profit', 'max_profit'));
+        const maxLossRaw   = parseNum(get(row, 'Max Loss',   'max_loss'));
+        const maxProfit = maxProfitRaw || netCredit * 100 * contracts;
+        const maxLoss   = maxLossRaw   || (spreadWidth - netCredit) * 100 * contracts;
+        const direction = get(row, 'Direction', 'direction', 'Strategy').toLowerCase().includes('call') ? 'call' as const : 'put' as const;
         trade = {
           ...base,
           strategy: 'credit_spread',
@@ -116,35 +171,50 @@ function rowToTrade(row: CsvRow): Trade | null {
           spreadWidth,
           maxProfit,
           maxLoss,
-          breakeven: direction === 'put' ? shortStrike - netCredit : shortStrike + netCredit,
+          breakeven: breakEvenPrice ?? (direction === 'put' ? shortStrike - netCredit : shortStrike + netCredit),
           capitalAtRisk: maxLoss,
         };
         break;
       }
 
       case 'iron_condor': {
-        const shortPut = parseNum(get(row, 'Short Put Strike', 'short_put', 'Short Put'));
-        const longPut = parseNum(get(row, 'Long Put Strike', 'long_put', 'Long Put'));
-        const shortCall = parseNum(get(row, 'Short Call Strike', 'short_call', 'Short Call'));
-        const longCall = parseNum(get(row, 'Long Call Strike', 'long_call', 'Long Call'));
-        const putWidth = Math.abs(shortPut - longPut);
-        const callWidth = Math.abs(shortCall - longCall);
-        const netCredit = base.premiumCollected;
-        const maxProfit = netCredit * 100 * base.contracts;
-        const maxLoss = (Math.max(putWidth, callWidth) - netCredit) * 100 * base.contracts;
+        const longLegRaw  = get(row, 'Long leg',  'long_leg');
+        const shortLegRaw = get(row, 'Short leg', 'short_leg');
+
+        let longPut = 0, shortPut = 0, shortCall = 0, longCall = 0;
+        if (longLegRaw.includes('/') && shortLegRaw.includes('/')) {
+          // "120/150" format used in spreadsheet for iron condors
+          const [lp, lc] = longLegRaw.split('/').map(Number);
+          const [sp, sc] = shortLegRaw.split('/').map(Number);
+          longPut = lp; longCall = lc; shortPut = sp; shortCall = sc;
+        } else {
+          longPut   = parseNum(get(row, 'Long Put Strike',  'long_put'));
+          shortPut  = parseNum(get(row, 'Short Put Strike', 'short_put'));
+          shortCall = parseNum(get(row, 'Short Call Strike','short_call'));
+          longCall  = parseNum(get(row, 'Long Call Strike', 'long_call'));
+        }
+
+        const putWidth  = Math.abs(shortPut  - longPut);
+        const callWidth = Math.abs(longCall  - shortCall);
+        const netCredit = premiumCollected;
+        const maxProfitRaw = parseNum(get(row, 'Max Profit', 'max_profit'));
+        const maxLossRaw   = parseNum(get(row, 'Max Loss',   'max_loss'));
+        const maxProfit = maxProfitRaw || netCredit * 100 * contracts;
+        const maxLoss   = maxLossRaw   || (Math.max(putWidth, callWidth) - netCredit) * 100 * contracts;
+
         trade = {
           ...base,
           strategy: 'iron_condor',
-          shortPutStrike: shortPut,
-          longPutStrike: longPut,
+          shortPutStrike:  shortPut,
+          longPutStrike:   longPut,
           shortCallStrike: shortCall,
-          longCallStrike: longCall,
-          putSpreadWidth: putWidth,
+          longCallStrike:  longCall,
+          putSpreadWidth:  putWidth,
           callSpreadWidth: callWidth,
           netCredit,
           maxProfit,
           maxLoss,
-          lowerBreakeven: shortPut - netCredit,
+          lowerBreakeven: shortPut  - netCredit,
           upperBreakeven: shortCall + netCredit,
           capitalAtRisk: maxLoss,
         };
@@ -166,12 +236,12 @@ export interface ParseResult {
 }
 
 export function parseCsv(content: string): ParseResult {
-  // Trim header whitespace manually before parsing
-  const trimmed = content.replace(/^[^\n]*/, (line) =>
+  // Normalize headers: trim whitespace, preserve "Premiu m" as-is (it's a typo in the source)
+  const normalized = content.replace(/^[^\n\r]*/, (line) =>
     line.split(',').map((h) => h.trim()).join(',')
   );
 
-  const result = Papa.parse<CsvRow>(trimmed, {
+  const result = Papa.parse<CsvRow>(normalized, {
     header: true,
     skipEmptyLines: true,
   });
@@ -181,6 +251,10 @@ export function parseCsv(content: string): ParseResult {
 
   for (let i = 0; i < (result.data as CsvRow[]).length; i++) {
     const row = (result.data as CsvRow[])[i];
+    // Skip criteria/header rows embedded in the spreadsheet
+    const firstVal = Object.values(row)[0]?.trim() ?? '';
+    if (firstVal === 'Strategy' || firstVal === 'Criteria 1' || firstVal === '') continue;
+
     const trade = rowToTrade(row);
     if (trade) {
       trades.push(trade);
@@ -201,31 +275,47 @@ export function parseCsv(content: string): ParseResult {
   };
 }
 
-// Generate a sample CSV for each strategy
+// Sample CSVs now match the spreadsheet's exact column format
 export function generateSampleCsv(strategy: StrategyType): string {
   const headers: Record<StrategyType, string[]> = {
-    covered_call: ['Symbol', 'Strategy', 'Status', 'Open Date', 'Close Date', 'Expiration', 'Contracts', 'Call Strike', 'Premium', 'Debit to Close', 'Stock Price Open', 'Stock Price Close', 'Cost Basis', 'Shares', 'Commissions', 'Notes'],
-    cash_secured_put: ['Symbol', 'Strategy', 'Status', 'Open Date', 'Close Date', 'Expiration', 'Contracts', 'Put Strike', 'Premium', 'Debit to Close', 'Stock Price Open', 'Stock Price Close', 'Cash Secured', 'Commissions', 'Notes'],
-    credit_spread: ['Symbol', 'Strategy', 'Status', 'Open Date', 'Close Date', 'Expiration', 'Contracts', 'Direction', 'Short Strike', 'Long Strike', 'Net Credit', 'Debit to Close', 'Stock Price Open', 'Stock Price Close', 'Commissions', 'Notes'],
-    iron_condor: ['Symbol', 'Strategy', 'Status', 'Open Date', 'Close Date', 'Expiration', 'Contracts', 'Short Put Strike', 'Long Put Strike', 'Short Call Strike', 'Long Call Strike', 'Net Credit', 'Debit to Close', 'Stock Price Open', 'Stock Price Close', 'Commissions', 'Notes'],
+    covered_call: [
+      'Account','Stock Symbol','Open Date','Exp Date','Call or Put','B/S','DTE',
+      'Current Stock Price','Break Even Price','Strike Price','Premiu m','C',
+      'Cap Rate %','Fees','Exit Price','Close Date','Profit/Loss','Days Held',
+      'Annualized ROR for Options','Status'
+    ],
+    cash_secured_put: [
+      'Account','Stock Symbol','Open Date','Exp Date','Call or Put','B/S','DTE',
+      'Current Stock Price','Break Even Price','Strike Price','Premiu m','C',
+      'Cap Rate %','(Put) Cash Reserve','Fees','Exit Price','Close Date',
+      'Profit/Loss','Days Held','Annualized ROR for Options','Status'
+    ],
+    credit_spread: [
+      'Account','Trade date','Symbol','Strategy','Type','Expiration','Open DTE','DTE',
+      'Long leg','Short leg','Spread','Contracts','Credit received','Max Loss','Max Profit','Status'
+    ],
+    iron_condor: [
+      'Account','Trade date','Symbol','Strategy','Type','Expiration','Open DTE','DTE',
+      'Long leg','Short leg','Spread','Contracts','Credit received','Max Loss','Max Profit','Status'
+    ],
   };
 
   const samples: Record<StrategyType, string[][]> = {
     covered_call: [
-      ['AAPL', 'covered_call', 'closed', '01/05/2025', '01/17/2025', '01/17/2025', '1', '185', '1.50', '0.10', '182.00', '181.00', '175.00', '100', '1.30', 'Monthly income'],
-      ['SPY', 'covered_call', 'open', '02/01/2025', '', '02/21/2025', '2', '500', '2.00', '', '496.00', '', '480.00', '200', '2.60', ''],
+      ['Chase IRA Calvin','AAPL','1/5/25','1/17/25','Call','S','12','182.00','183.50','185','1.50','1','0.81%','1.30','0.10','1/17/25','140.00','12','42.60%','Closed'],
+      ['Schwab IRA Sandee','SPY','2/1/25','2/21/25','Call','S','20','496.00','498.00','500','2.00','2','0.40%','','','','','','','Open'],
     ],
     cash_secured_put: [
-      ['TSLA', 'cash_secured_put', 'closed', '01/10/2025', '01/31/2025', '01/31/2025', '1', '200', '3.50', '0.05', '210.00', '215.00', '20000', '1.30', 'Wheel strategy'],
-      ['NVDA', 'cash_secured_put', 'open', '02/03/2025', '', '02/21/2025', '1', '120', '2.00', '', '128.00', '', '12000', '1.30', ''],
+      ['Chase IRA Calvin','TSLA','1/10/25','1/31/25','Put','S','21','210.00','196.50','200','3.50','1','1.75%','20000','1.30','0.05','1/31/25','344.70','21','59.97%','Closed'],
+      ['Schwab Roth IRA Calvin','NVDA','2/3/25','2/21/25','Put','S','18','128.00','118.00','120','2.00','1','1.67%','12000','1.30','','','','','Open'],
     ],
     credit_spread: [
-      ['SPY', 'credit_spread', 'closed', '01/06/2025', '01/17/2025', '01/17/2025', '5', 'put', '470', '465', '1.20', '0.10', '475.00', '476.00', '3.25', 'Bull put spread'],
-      ['QQQ', 'credit_spread', 'open', '02/03/2025', '', '02/21/2025', '3', 'call', '440', '445', '0.90', '', '435.00', '', '1.95', ''],
+      ['Schwab Brokerage Sandee','1/13/25','SPY','Bull Put','New','2/28/25','46','0','562','568','6','1','1.53','447.00','153.00','Open'],
+      ['Schwab Roth IRA Calvin','1/28/25','QQQ','Bull Put','New','3/21/25','52','0','490','500','10','1','1.85','815.00','185.00','Open'],
     ],
     iron_condor: [
-      ['SPX', 'iron_condor', 'closed', '01/02/2025', '01/17/2025', '01/17/2025', '1', '4700', '4690', '4800', '4810', '3.50', '0.50', '4755.00', '4750.00', '5.20', 'Weekly IC'],
-      ['RUT', 'iron_condor', 'open', '02/03/2025', '', '02/21/2025', '1', '2050', '2040', '2150', '2160', '4.00', '', '2100.00', '', '5.20', ''],
+      ['Schwab Brokerage Sandee','1/16/25','NVDA','Iron Condor','New','2/28/25','43','0','120/150','125/145','5','1','2.82','218.00','282.00','Open'],
+      ['Schwab Roth IRA Calvin','2/3/25','SPX','Iron Condor','New','3/21/25','46','0','4690/4810','4700/4800','10','1','3.50','650.00','350.00','Open'],
     ],
   };
 
