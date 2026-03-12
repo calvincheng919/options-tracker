@@ -1,4 +1,4 @@
-import { Trade, BaseTrade, CreditSpread, IronCondor, CashSecuredPut, CoveredCall, PortfolioMetrics, StrategyMetrics, MonthlyPnl, StrategyType } from '@/types/trades';
+import { Trade, BaseTrade, CreditSpread, IronCondor, CashSecuredPut, CoveredCall, PortfolioMetrics, StrategyMetrics, MonthlyPnl, StrategyType, AccountMetrics } from '@/types/trades';
 import { differenceInCalendarDays, parseISO, format } from 'date-fns';
 
 export function computeDerivedFields(trade: Trade): Trade {
@@ -93,6 +93,10 @@ export function computeStrategyMetrics(trades: Trade[], strategy: StrategyType):
   const pnls = closed.map((t) => t.realizedPnl ?? 0);
   const largestWin = pnls.length > 0 ? Math.max(...pnls) : 0;
   const largestLoss = pnls.length > 0 ? Math.min(...pnls) : 0;
+  const withCapRate = filtered.filter((t) => t.capRate !== undefined);
+  const avgCapRate = withCapRate.length > 0
+    ? withCapRate.reduce((s, t) => s + (t.capRate ?? 0), 0) / withCapRate.length
+    : 0;
 
   return {
     strategy,
@@ -110,6 +114,7 @@ export function computeStrategyMetrics(trades: Trade[], strategy: StrategyType):
     avgPctMaxProfit: avgPctMax,
     largestWin,
     largestLoss,
+    avgCapRate,
   };
 }
 
@@ -162,4 +167,39 @@ export function computePortfolioMetrics(trades: Trade[]): PortfolioMetrics {
     byStrategy,
     monthlyPnl,
   };
+}
+
+export function computeAccountMetrics(trades: Trade[]): AccountMetrics[] {
+  const accountNames = Array.from(new Set(trades.map((t) => t.account).filter(Boolean))).sort();
+  return accountNames.map((account): AccountMetrics => {
+    const at = trades.filter((t) => t.account === account);
+    const closed = at.filter((t) => t.status !== 'open');
+    const winners = closed.filter((t) => t.isWinner);
+    const totalPnl = closed.reduce((s, t) => s + (t.realizedPnl ?? 0), 0);
+    const totalComm = at.reduce((s, t) => s + t.commissions, 0);
+    const totalPremium = at.reduce((s, t) => s + t.premiumCollected * 100 * t.contracts, 0);
+    const avgRoC = closed.length > 0
+      ? closed.reduce((s, t) => s + (t.returnOnCapital ?? 0), 0) / closed.length : 0;
+    const closedWithRor = closed.filter((t) => t.annualizedRor !== undefined);
+    const avgAnnualizedRor = closedWithRor.length > 0
+      ? closedWithRor.reduce((s, t) => s + (t.annualizedRor ?? 0), 0) / closedWithRor.length : 0;
+    const byStrategy: Partial<Record<StrategyType, number>> = {};
+    for (const t of at) {
+      byStrategy[t.strategy] = (byStrategy[t.strategy] ?? 0) + 1;
+    }
+    return {
+      account,
+      totalTrades: at.length,
+      openTrades: at.filter((t) => t.status === 'open').length,
+      closedTrades: closed.length,
+      winRate: closed.length > 0 ? winners.length / closed.length : 0,
+      totalPremiumCollected: totalPremium,
+      totalRealizedPnl: totalPnl,
+      totalCommissions: totalComm,
+      netPnl: totalPnl - totalComm,
+      avgReturnOnCapital: avgRoC,
+      avgAnnualizedRor,
+      byStrategy,
+    };
+  });
 }

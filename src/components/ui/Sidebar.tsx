@@ -2,13 +2,14 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, List, Upload, TrendingUp, Settings } from 'lucide-react';
+import { LayoutDashboard, List, Upload, TrendingUp, Users } from 'lucide-react';
 import clsx from 'clsx';
 import { useTrades } from '@/store/tradesStore';
 
 const nav = [
   { href: '/', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/trades', label: 'Trades', icon: List },
+  { href: '/accounts', label: 'Accounts', icon: Users },
   { href: '/upload', label: 'Import CSV', icon: Upload },
 ];
 

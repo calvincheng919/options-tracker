@@ -107,6 +107,7 @@ export interface StrategyMetrics {
   avgPctMaxProfit: number;
   largestWin: number;
   largestLoss: number;
+  avgCapRate: number;
 }
 
 export interface PortfolioMetrics {
@@ -129,6 +130,21 @@ export interface MonthlyPnl {
   pnl: number;
   trades: number;
   winRate: number;
+}
+
+export interface AccountMetrics {
+  account: string;
+  totalTrades: number;
+  openTrades: number;
+  closedTrades: number;
+  winRate: number;
+  totalPremiumCollected: number;
+  totalRealizedPnl: number;
+  totalCommissions: number;
+  netPnl: number;
+  avgReturnOnCapital: number;
+  avgAnnualizedRor: number;
+  byStrategy: Partial<Record<StrategyType, number>>; // trade count per strategy
 }
 
 // CSV import row shape (flexible — maps to Trade after parsing)
