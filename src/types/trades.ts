@@ -23,7 +23,7 @@ export interface BaseTrade {
   contracts: number;
   premiumCollected: number;    // per-share credit received (positive = credit)
   exitPrice?: number;          // per-share price at close (from spreadsheet "Exit Price")
-  premiumPaid?: number;        // total debit-to-close in dollars
+  premiumPaid?: number;        // per-share debit-to-close
   commissions: number;
   dteAtOpen?: number;          // DTE at the time the trade was opened
   capRate?: number;            // Cap Rate % = premium / strike (selection quality metric)
@@ -33,8 +33,8 @@ export interface BaseTrade {
   daysInTrade?: number;
   daysToExpiration?: number;
   realizedPnl?: number;
-  returnOnCapital?: number;
-  annualizedRor?: number;      // RoC annualized by days held: (RoC / daysInTrade) * 365
+  capRateByMonth?: number;     // capRate annualised to monthly: (capRate / dteAtOpen) * (365 / 12)
+  annualizedRor?: number;      // realizedPnl / capitalAtRisk annualized: (RoC / daysInTrade) * 365
   percentOfMaxProfit?: number;
   isWinner?: boolean;
 }
@@ -101,7 +101,7 @@ export interface StrategyMetrics {
   winRate: number;             // 0–1
   totalPremiumCollected: number;
   totalRealizedPnl: number;
-  avgReturnOnCapital: number;
+  avgCapRateByMonth: number;
   avgAnnualizedRor: number;
   avgDaysInTrade: number;
   avgPctMaxProfit: number;
@@ -119,7 +119,7 @@ export interface PortfolioMetrics {
   totalRealizedPnl: number;
   totalCommissions: number;
   netPnl: number;              // realizedPnl - commissions
-  avgReturnOnCapital: number;
+  avgCapRateByMonth: number;
   avgAnnualizedRor: number;
   byStrategy: StrategyMetrics[];
   monthlyPnl: MonthlyPnl[];
@@ -142,7 +142,7 @@ export interface AccountMetrics {
   totalRealizedPnl: number;
   totalCommissions: number;
   netPnl: number;
-  avgReturnOnCapital: number;
+  avgCapRateByMonth: number;
   avgAnnualizedRor: number;
   byStrategy: Partial<Record<StrategyType, number>>; // trade count per strategy
 }

@@ -27,8 +27,11 @@ export function computeDerivedFields(trade: Trade): Trade {
         const debitToClose = (t.premiumPaid ?? 0) * multiplier * contracts;
         t.realizedPnl = creditReceived - debitToClose - t.commissions;
         const capitalAtRisk = t.stockCostBasis * t.sharesOwned;
-        t.returnOnCapital = capitalAtRisk > 0 ? t.realizedPnl / capitalAtRisk : 0;
+        const roc = capitalAtRisk > 0 ? t.realizedPnl / capitalAtRisk : undefined;
         t.percentOfMaxProfit = creditReceived > 0 ? (creditReceived - debitToClose) / creditReceived : 0;
+        if (roc !== undefined && base.daysInTrade && base.daysInTrade > 0) {
+          base.annualizedRor = (roc / base.daysInTrade) * 365;
+        }
         break;
       }
       case 'cash_secured_put': {
@@ -36,8 +39,11 @@ export function computeDerivedFields(trade: Trade): Trade {
         const creditReceived = t.premiumCollected * multiplier * contracts;
         const debitToClose = (t.premiumPaid ?? 0) * multiplier * contracts;
         t.realizedPnl = creditReceived - debitToClose - t.commissions;
-        t.returnOnCapital = t.cashSecured > 0 ? t.realizedPnl / t.cashSecured : 0;
+        const roc = t.cashSecured > 0 ? t.realizedPnl / t.cashSecured : undefined;
         t.percentOfMaxProfit = creditReceived > 0 ? (creditReceived - debitToClose) / creditReceived : 0;
+        if (roc !== undefined && base.daysInTrade && base.daysInTrade > 0) {
+          base.annualizedRor = (roc / base.daysInTrade) * 365;
+        }
         break;
       }
       case 'credit_spread': {
@@ -45,8 +51,11 @@ export function computeDerivedFields(trade: Trade): Trade {
         const creditReceived = t.premiumCollected * multiplier * contracts;
         const debitToClose = (t.premiumPaid ?? 0) * multiplier * contracts;
         t.realizedPnl = creditReceived - debitToClose - t.commissions;
-        t.returnOnCapital = t.capitalAtRisk > 0 ? t.realizedPnl / t.capitalAtRisk : 0;
+        const roc = t.capitalAtRisk > 0 ? t.realizedPnl / t.capitalAtRisk : undefined;
         t.percentOfMaxProfit = t.maxProfit > 0 ? (creditReceived - debitToClose) / t.maxProfit : 0;
+        if (roc !== undefined && base.daysInTrade && base.daysInTrade > 0) {
+          base.annualizedRor = (roc / base.daysInTrade) * 365;
+        }
         break;
       }
       case 'iron_condor': {
@@ -54,17 +63,24 @@ export function computeDerivedFields(trade: Trade): Trade {
         const creditReceived = t.premiumCollected * multiplier * contracts;
         const debitToClose = (t.premiumPaid ?? 0) * multiplier * contracts;
         t.realizedPnl = creditReceived - debitToClose - t.commissions;
-        t.returnOnCapital = t.capitalAtRisk > 0 ? t.realizedPnl / t.capitalAtRisk : 0;
+        const roc = t.capitalAtRisk > 0 ? t.realizedPnl / t.capitalAtRisk : undefined;
         t.percentOfMaxProfit = t.maxProfit > 0 ? (creditReceived - debitToClose) / t.maxProfit : 0;
+        if (roc !== undefined && base.daysInTrade && base.daysInTrade > 0) {
+          base.annualizedRor = (roc / base.daysInTrade) * 365;
+        }
         break;
       }
     }
     base.isWinner = (base.realizedPnl ?? 0) > 0;
+  }
 
-    // Annualized ROR: (RoC / daysInTrade) * 365
-    if (base.returnOnCapital !== undefined && base.daysInTrade && base.daysInTrade > 0) {
-      base.annualizedRor = (base.returnOnCapital / base.daysInTrade) * 365;
-    }
+  // Cap rate by month: (capRate / dte) * (365 / 12)
+  // Use explicit dteAtOpen if available, otherwise derive from open → expiration dates
+  const dteForCapRate = (base.dteAtOpen && base.dteAtOpen > 0)
+    ? base.dteAtOpen
+    : differenceInCalendarDays(expDate, openDate);
+  if (base.capRate !== undefined && dteForCapRate > 0) {
+    base.capRateByMonth = (base.capRate / dteForCapRate) * (365 / 12);
   }
 
   return trade;
@@ -77,8 +93,9 @@ export function computeStrategyMetrics(trades: Trade[], strategy: StrategyType):
 
   const totalPremium = filtered.reduce((s, t) => s + t.premiumCollected * 100 * t.contracts, 0);
   const totalPnl = closed.reduce((s, t) => s + (t.realizedPnl ?? 0), 0);
-  const avgRoC = closed.length > 0
-    ? closed.reduce((s, t) => s + (t.returnOnCapital ?? 0), 0) / closed.length
+  const withCapRateByMonth = filtered.filter((t) => t.capRateByMonth !== undefined);
+  const avgCapRateByMonth = withCapRateByMonth.length > 0
+    ? withCapRateByMonth.reduce((s, t) => s + (t.capRateByMonth ?? 0), 0) / withCapRateByMonth.length
     : 0;
   const closedWithRor = closed.filter((t) => t.annualizedRor !== undefined);
   const avgAnnualizedRor = closedWithRor.length > 0
@@ -108,7 +125,7 @@ export function computeStrategyMetrics(trades: Trade[], strategy: StrategyType):
     winRate: closed.length > 0 ? winners.length / closed.length : 0,
     totalPremiumCollected: totalPremium,
     totalRealizedPnl: totalPnl,
-    avgReturnOnCapital: avgRoC,
+    avgCapRateByMonth,
     avgAnnualizedRor,
     avgDaysInTrade: avgDays,
     avgPctMaxProfit: avgPctMax,
@@ -127,8 +144,9 @@ export function computePortfolioMetrics(trades: Trade[]): PortfolioMetrics {
   const totalPremium = trades.reduce((s, t) => s + t.premiumCollected * 100 * t.contracts, 0);
   const totalPnl = closed.reduce((s, t) => s + (t.realizedPnl ?? 0), 0);
   const totalComm = trades.reduce((s, t) => s + t.commissions, 0);
-  const avgRoC = closed.length > 0
-    ? closed.reduce((s, t) => s + (t.returnOnCapital ?? 0), 0) / closed.length
+  const withCapRateByMonthPortfolio = trades.filter((t) => t.capRateByMonth !== undefined);
+  const avgCapRateByMonth = withCapRateByMonthPortfolio.length > 0
+    ? withCapRateByMonthPortfolio.reduce((s, t) => s + (t.capRateByMonth ?? 0), 0) / withCapRateByMonthPortfolio.length
     : 0;
   const closedWithRorPortfolio = closed.filter((t) => t.annualizedRor !== undefined);
   const avgAnnualizedRor = closedWithRorPortfolio.length > 0
@@ -138,7 +156,8 @@ export function computePortfolioMetrics(trades: Trade[]): PortfolioMetrics {
   // Monthly P&L
   const monthMap: Record<string, { pnl: number; trades: number; wins: number }> = {};
   for (const t of closed) {
-    const month = format(parseISO(t.closeDate!), 'yyyy-MM');
+    if (!t.closeDate) continue;
+    const month = format(parseISO(t.closeDate), 'yyyy-MM');
     if (!monthMap[month]) monthMap[month] = { pnl: 0, trades: 0, wins: 0 };
     monthMap[month].pnl += t.realizedPnl ?? 0;
     monthMap[month].trades += 1;
@@ -162,7 +181,7 @@ export function computePortfolioMetrics(trades: Trade[]): PortfolioMetrics {
     totalRealizedPnl: totalPnl,
     totalCommissions: totalComm,
     netPnl: totalPnl - totalComm,
-    avgReturnOnCapital: avgRoC,
+    avgCapRateByMonth,
     avgAnnualizedRor,
     byStrategy,
     monthlyPnl,
@@ -178,8 +197,9 @@ export function computeAccountMetrics(trades: Trade[]): AccountMetrics[] {
     const totalPnl = closed.reduce((s, t) => s + (t.realizedPnl ?? 0), 0);
     const totalComm = at.reduce((s, t) => s + t.commissions, 0);
     const totalPremium = at.reduce((s, t) => s + t.premiumCollected * 100 * t.contracts, 0);
-    const avgRoC = closed.length > 0
-      ? closed.reduce((s, t) => s + (t.returnOnCapital ?? 0), 0) / closed.length : 0;
+    const withCapRateByMonth = at.filter((t) => t.capRateByMonth !== undefined);
+    const avgCapRateByMonth = withCapRateByMonth.length > 0
+      ? withCapRateByMonth.reduce((s, t) => s + (t.capRateByMonth ?? 0), 0) / withCapRateByMonth.length : 0;
     const closedWithRor = closed.filter((t) => t.annualizedRor !== undefined);
     const avgAnnualizedRor = closedWithRor.length > 0
       ? closedWithRor.reduce((s, t) => s + (t.annualizedRor ?? 0), 0) / closedWithRor.length : 0;
@@ -197,7 +217,7 @@ export function computeAccountMetrics(trades: Trade[]): AccountMetrics[] {
       totalRealizedPnl: totalPnl,
       totalCommissions: totalComm,
       netPnl: totalPnl - totalComm,
-      avgReturnOnCapital: avgRoC,
+      avgCapRateByMonth,
       avgAnnualizedRor,
       byStrategy,
     };

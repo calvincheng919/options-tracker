@@ -8,7 +8,7 @@ import { Trash2, ChevronDown, ChevronUp } from 'lucide-react';
 import { useState } from 'react';
 import clsx from 'clsx';
 
-type SortKey = 'account' | 'symbol' | 'strategy' | 'openDate' | 'expirationDate' | 'premiumCollected' | 'realizedPnl' | 'returnOnCapital' | 'annualizedRor' | 'daysInTrade' | 'status';
+type SortKey = 'account' | 'symbol' | 'strategy' | 'openDate' | 'expirationDate' | 'premiumCollected' | 'realizedPnl' | 'capRateByMonth' | 'annualizedRor' | 'daysInTrade' | 'status';
 type SortDir = 'asc' | 'desc';
 
 function StrikeDisplay({ trade }: { trade: Trade }) {
@@ -91,7 +91,7 @@ export function TradesTable() {
             <SortHeader label="Days" sortKey="daysInTrade" currentSort={sort.key} dir={sort.dir} onSort={handleSort} />
             <SortHeader label="Premium" sortKey="premiumCollected" currentSort={sort.key} dir={sort.dir} onSort={handleSort} />
             <SortHeader label="P&L" sortKey="realizedPnl" currentSort={sort.key} dir={sort.dir} onSort={handleSort} />
-            <SortHeader label="RoC" sortKey="returnOnCapital" currentSort={sort.key} dir={sort.dir} onSort={handleSort} />
+            <SortHeader label="Cap/Mo" sortKey="capRateByMonth" currentSort={sort.key} dir={sort.dir} onSort={handleSort} />
             <SortHeader label="Ann. ROR" sortKey="annualizedRor" currentSort={sort.key} dir={sort.dir} onSort={handleSort} />
             <th className="px-4 py-3 w-10" />
           </tr>
@@ -136,9 +136,9 @@ export function TradesTable() {
                   ) : <span className="text-gray-400">open</span>}
                 </td>
                 <td className="px-4 py-3 font-mono">
-                  {trade.returnOnCapital !== undefined ? (
-                    <span className={trade.returnOnCapital >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
-                      {formatPercent(trade.returnOnCapital)}
+                  {trade.capRateByMonth !== undefined ? (
+                    <span className={trade.capRateByMonth >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
+                      {formatPercent(trade.capRateByMonth)}
                     </span>
                   ) : '—'}
                 </td>
@@ -188,6 +188,7 @@ function TradeDetail({ trade }: { trade: Trade }) {
     { label: '% of max profit', value: trade.percentOfMaxProfit !== undefined ? formatPercent(trade.percentOfMaxProfit) : '—' },
     { label: 'Ann. ROR', value: trade.annualizedRor !== undefined ? formatPercent(trade.annualizedRor) : '—' },
     ...(trade.capRate !== undefined ? [{ label: 'Cap Rate', value: formatPercent(trade.capRate) }] : []),
+    ...(trade.capRateByMonth !== undefined ? [{ label: 'Cap Rate/Mo', value: formatPercent(trade.capRateByMonth) }] : []),
     ...(trade.breakEvenPrice !== undefined ? [{ label: 'Break Even', value: formatCurrency(trade.breakEvenPrice) }] : []),
     ...(trade.dteAtOpen !== undefined ? [{ label: 'DTE at Open', value: String(trade.dteAtOpen) }] : []),
     ...(trade.strategy === 'covered_call' ? [

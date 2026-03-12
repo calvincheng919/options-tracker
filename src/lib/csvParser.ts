@@ -82,10 +82,8 @@ function rowToTrade(row: CsvRow): Trade | null {
 
     const exitPrice = parseNum(get(row, 'Exit Price', 'exit_price')) || undefined;
     const debitToCloseRaw = parseNum(get(row, 'Debit to Close', 'debit_to_close', 'Close Price', 'Close Premium'));
-    // exitPrice is per-share; premiumPaid is total dollars
-    const premiumPaid = exitPrice
-      ? exitPrice * 100 * contracts
-      : (debitToCloseRaw || undefined);
+    // both exitPrice and debitToCloseRaw are per-share; premiumPaid is per-share
+    const premiumPaid = exitPrice ?? (debitToCloseRaw || undefined);
 
     const commissions = parseNum(get(row, 'Fees', 'Commissions', 'commissions', 'Commission', 'fees'));
     const underlyingPriceOpen = parseNum(get(row,

@@ -53,7 +53,7 @@ export default function AccountsPage() {
             <table className="w-full text-sm">
               <thead className="bg-gray-50 dark:bg-gray-800/50">
                 <tr>
-                  {['Account', 'Trades', 'Open', 'Win Rate', 'Premium', 'Net P&L', 'Avg RoC', 'Ann. ROR'].map((h) => (
+                  {['Account', 'Trades', 'Open', 'Win Rate', 'Premium', 'Net P&L', 'Avg Cap/Mo', 'Ann. ROR'].map((h) => (
                     <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider whitespace-nowrap">
                       {h}
                     </th>
@@ -85,9 +85,9 @@ export default function AccountsPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 font-mono">
-                      {a.closedTrades > 0 ? (
-                        <span className={a.avgReturnOnCapital >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
-                          {formatPercent(a.avgReturnOnCapital)}
+                      {a.avgCapRateByMonth > 0 ? (
+                        <span className={a.avgCapRateByMonth >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
+                          {formatPercent(a.avgCapRateByMonth)}
                         </span>
                       ) : '—'}
                     </td>
@@ -129,7 +129,7 @@ export default function AccountsPage() {
                       { label: 'Trades', value: String(a.totalTrades) },
                       { label: 'Win Rate', value: a.closedTrades > 0 ? formatPercent(a.winRate) : '—' },
                       { label: 'Premium', value: formatCurrency(a.totalPremiumCollected) },
-                      { label: 'Avg RoC', value: a.closedTrades > 0 ? formatPercent(a.avgReturnOnCapital) : '—' },
+                      { label: 'Avg Cap/Mo', value: a.avgCapRateByMonth > 0 ? formatPercent(a.avgCapRateByMonth) : '—' },
                       { label: 'Ann. ROR', value: a.avgAnnualizedRor !== 0 ? formatPercent(a.avgAnnualizedRor) : '—' },
                       { label: 'Commissions', value: formatCurrency(a.totalCommissions) },
                     ].map(({ label, value }) => (

@@ -52,7 +52,7 @@ export function StrategyBreakdown({ byStrategy }: Props) {
           </div>
           {/* Mini stats row */}
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-400 dark:text-gray-500">
-            <span>Avg RoC: {formatPercent(s.avgReturnOnCapital)}</span>
+            <span>Avg Cap/Mo: {formatPercent(s.avgCapRateByMonth)}</span>
             <span>Ann. ROR: {formatPercent(s.avgAnnualizedRor)}</span>
             <span>Avg days: {s.avgDaysInTrade.toFixed(0)}</span>
             <span>Avg % max: {formatPercent(s.avgPctMaxProfit)}</span>

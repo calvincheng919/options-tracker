@@ -35,9 +35,9 @@ export function MetricsBar({ metrics }: MetricsBarProps) {
         trend="up"
       />
       <StatCard
-        label="Avg RoC"
-        value={formatPercent(metrics.avgReturnOnCapital)}
-        trend={metrics.avgReturnOnCapital >= 0 ? 'up' : 'down'}
+        label="Avg Cap Rate/Mo"
+        value={formatPercent(metrics.avgCapRateByMonth)}
+        trend={metrics.avgCapRateByMonth >= 0 ? 'up' : 'down'}
         sub="per trade"
       />
       <StatCard
